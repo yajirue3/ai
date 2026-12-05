@@ -1,0 +1,1673 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>CODE COLOSSEUM // TACTICAL AI AUTO-BATTLER</title>
+<style>
+  :root {
+    --bg: #070b12;
+    --panel: #0e1522;
+    --panel-2: #141e30;
+    --border: #23324d;
+    --text: #e6eefc;
+    --muted: #7f93b5;
+    --cyan: #25e6ff;
+    --magenta: #ff3b8d;
+    --amber: #ffb020;
+    --emerald: #19e69b;
+    --crimson: #ff4444;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: var(--font-sans);
+    height: 100%; overflow: hidden;
+  }
+  .app {
+    display: flex; flex-direction: column;
+    height: 100vh; max-width: 540px; margin: 0 auto;
+    background: var(--bg); border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+  }
+  /* Top Header */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .brand { font-family: var(--font-mono); font-weight: 800; font-size: 13px; letter-spacing: 0.08em; color: var(--cyan); }
+  .brand span { color: var(--muted); font-weight: 500; font-size: 10px; display: block; }
+  .top-actions { display: flex; gap: 6px; align-items: center; }
+  .pill {
+    font-family: var(--font-mono); font-size: 10px; padding: 3px 7px; border-radius: 4px;
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--text); cursor: pointer;
+  }
+  .pill.active { border-color: var(--cyan); color: var(--cyan); }
+  .pill.warn { border-color: var(--amber); color: var(--amber); }
+
+  /* Main View Container */
+  .view-container { flex: 1; overflow-y: auto; display: none; flex-direction: column; }
+  .view-container.active { display: flex; }
+
+  /* BATTLE VIEW */
+  #view-battle { overflow: hidden; }
+  .canvas-wrap {
+    position: relative; flex: 1; min-height: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 50%, #0c1424 0%, #05080f 100%);
+  }
+  canvas#arena {
+    width: 100%; height: 100%; object-fit: contain; display: block;
+  }
+  .hud-overlay-top {
+    position: absolute; top: 6px; left: 8px; right: 8px;
+    display: flex; justify-content: space-between; pointer-events: none;
+    font-family: var(--font-mono); font-size: 11px;
+  }
+  .hud-badge {
+    background: rgba(10, 16, 28, 0.82); border: 1px solid var(--border);
+    padding: 3px 8px; border-radius: 4px; backdrop-filter: blur(4px);
+  }
+  .hud-badge.cyan { color: var(--cyan); border-color: rgba(37,230,255,0.35); }
+  .hud-badge.mag { color: var(--magenta); border-color: rgba(255,59,141,0.35); }
+
+  .controls-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    padding: 6px 8px; background: var(--panel); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .btn {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    padding: 6px 8px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--text); cursor: pointer;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn.primary { background: rgba(37,230,255,0.14); border-color: var(--cyan); color: var(--cyan); }
+  .btn.danger { background: rgba(255,59,141,0.14); border-color: var(--magenta); color: var(--magenta); }
+  .btn.success { background: rgba(25,230,155,0.15); border-color: var(--emerald); color: var(--emerald); }
+  .btn.active-spd { background: var(--cyan); color: #05080f; border-color: var(--cyan); }
+
+  .telemetry-panel {
+    height: 156px; flex-shrink: 0; background: var(--panel);
+    padding: 6px 8px; overflow-y: auto; font-family: var(--font-mono); font-size: 10px;
+  }
+  .unit-row {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 5px;
+    padding: 5px 7px; margin-bottom: 5px;
+  }
+  .unit-row-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
+  .bar-track { height: 5px; background: #070b12; border-radius: 3px; overflow: hidden; margin-top: 2px; }
+  .bar-fill-hp { height: 100%; background: var(--cyan); transition: width 0.08s linear; }
+  .bar-fill-heat { height: 100%; background: var(--amber); transition: width 0.08s linear; }
+  .bar-fill-heat.oh { background: var(--crimson); }
+  .ai-line-tag {
+    color: var(--emerald); font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-top: 3px;
+  }
+
+  /* BUILDER & AI VIEW */
+  .section { padding: 10px; border-bottom: 1px solid var(--border); }
+  .section-title {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    color: var(--cyan); letter-spacing: 0.06em; margin-bottom: 8px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .unit-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .unit-tab {
+    flex: 1; padding: 7px 4px; text-align: center; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
+  }
+  .unit-tab.active { border-color: var(--cyan); color: var(--cyan); background: rgba(37,230,255,0.1); }
+  .unit-tab.invalid { border-color: var(--crimson); color: var(--crimson); }
+
+  .res-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; font-family: var(--font-mono); font-size: 10px; }
+  .res-box { background: var(--panel-2); border: 1px solid var(--border); border-radius: 5px; padding: 5px 6px; }
+  .res-box.err { border-color: var(--crimson); color: var(--crimson); }
+  .res-val { font-size: 12px; font-weight: 800; margin-top: 2px; }
+
+  .part-row {
+    display: flex; justify-content: space-between; align-items: center;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+    padding: 7px 9px; margin-bottom: 6px; font-size: 12px;
+  }
+  .part-label { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+  .part-val { font-weight: 700; color: var(--text); }
+  select, input[type="number"], input[type="text"] {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 4px; padding: 5px 6px; font-family: var(--font-mono); font-size: 11px;
+  }
+
+  .rule-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+    padding: 7px; margin-bottom: 6px; font-size: 11px;
+  }
+  .rule-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+  .rule-grid { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+
+  /* STAGES & SERVER VIEW */
+  .stage-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px;
+    padding: 9px; margin-bottom: 8px;
+  }
+  .stage-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 13px; }
+  .tag { font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; border-radius: 4px; background: rgba(37,230,255,0.12); color: var(--cyan); }
+  .tag.mag { background: rgba(255,59,141,0.14); color: var(--magenta); }
+
+  /* Bottom Nav */
+  .bottom-nav {
+    display: flex; background: var(--panel); border-top: 1px solid var(--border); flex-shrink: 0;
+  }
+  .nav-btn {
+    flex: 1; padding: 9px 4px; text-align: center; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    color: var(--muted); background: transparent; border: none; cursor: pointer;
+  }
+  .nav-btn.active { color: var(--cyan); border-top: 2px solid var(--cyan); }
+
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72); display: none;
+    align-items: center; justify-content: center; padding: 14px; z-index: 50;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    background: var(--panel); border: 1px solid var(--cyan); border-radius: 8px;
+    padding: 14px; width: 100%; max-width: 440px; max-height: 82vh; overflow-y: auto;
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP HEADER -->
+  <div class="topbar">
+    <div class="brand">
+      CODE COLOSSEUM
+      <span>TACTICAL AI AUTO-BATTLER // FIXED ARENA</span>
+    </div>
+    <div class="top-actions">
+      <select id="mode-select" title="Game Mode">
+        <option value="annihilation">殲滅戦 (3v3)</option>
+        <option value="core_siege">コア破壊戦</option>
+        <option value="zone_control">エリア制圧戦</option>
+        <option value="boss_raid">巨大ボスレイド</option>
+      </select>
+      <button class="pill" id="btn-sound" onclick="toggleSound()">SFX:ON</button>
+    </div>
+  </div>
+
+  <!-- VIEW 1: BATTLE & TELEMETRY -->
+  <div id="view-battle" class="view-container active">
+    <div class="canvas-wrap">
+      <canvas id="arena" width="800" height="1200"></canvas>
+      <div class="hud-overlay-top">
+        <div class="hud-badge cyan" id="hud-left">TIME 0.0s | STAGE S-01</div>
+        <div class="hud-badge mag" id="hud-right">ALLY 3 vs ENEMY 3</div>
+      </div>
+    </div>
+    <div class="controls-bar">
+      <button class="btn primary" id="btn-pause" onclick="togglePause()">PAUSE</button>
+      <button class="btn" id="spd-0.5" onclick="setSpeed(0.5)">0.5x</button>
+      <button class="btn active-spd" id="spd-1" onclick="setSpeed(1)">1x</button>
+      <button class="btn" id="spd-2" onclick="setSpeed(2)">2x</button>
+      <button class="btn" id="spd-4" onclick="setSpeed(4)">4x</button>
+      <button class="btn danger" onclick="resetBattle()">RESET</button>
+    </div>
+    <div class="telemetry-panel" id="telemetry"></div>
+  </div>
+
+  <!-- VIEW 2: UNIT & AI BUILDER -->
+  <div id="view-build" class="view-container">
+    <div class="section">
+      <div class="section-title">
+        <span>SQUAD UNITS (ALL PARTS & AI UNLOCKED)</span>
+        <span id="squad-status" style="color:var(--emerald);">READY</span>
+      </div>
+      <div class="unit-tabs" id="unit-tabs"></div>
+      <div class="res-grid" id="res-grid"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">
+        <span>UNIT NAME & PRESET</span>
+        <button class="pill" onclick="exportBuildJson()">COPY JSON</button>
+      </div>
+      <div style="display:flex; gap:6px; margin-bottom:8px;">
+        <input type="text" id="unit-name-input" style="flex:1;" maxlength="20" onchange="updateUnitName(this.value)" />
+        <select id="preset-select" onchange="applyPreset(this.value)">
+          <option value="">-- AI PRESET --</option>
+          <option value="rusher">突撃ブレード/裏取り</option>
+          <option value="sniper">引き撃ちスナイパー</option>
+          <option value="tank">重装/冷却/旋回盾</option>
+          <option value="balanced">標準/回避/熱管理</option>
+        </select>
+      </div>
+
+      <div class="part-row">
+        <div><div class="part-label">FRAME (HP / LOAD / EN / TURN / COOL)</div><div class="part-val" id="info-frame"></div></div>
+        <select id="sel-frame" onchange="changePart('frame', this.value)"></select>
+      </div>
+      <div class="part-row">
+        <div><div class="part-label">CPU UNIT (CAPACITY / MAX LINES / MODES)</div><div class="part-val" id="info-cpu"></div></div>
+        <select id="sel-cpu" onchange="changePart('cpu', this.value)"></select>
+      </div>
+      <div class="part-row">
+        <div><div class="part-label">MAIN WEAPON (RANGE / DMG / CD / HEAT)</div><div class="part-val" id="info-weapon"></div></div>
+        <select id="sel-weapon" onchange="changePart('weapon', this.value)"></select>
+      </div>
+      <div class="part-row">
+        <div><div class="part-label">SUB / SPECIAL (COOLDOWN / EFFECT)</div><div class="part-val" id="info-sub"></div></div>
+        <select id="sel-sub" onchange="changePart('sub', this.value)"></select>
+      </div>
+      <div class="part-row">
+        <div><div class="part-label">ENGINE (SPEED / TURN MULT / STEP CD)</div><div class="part-val" id="info-engine"></div></div>
+        <select id="sel-engine" onchange="changePart('engine', this.value)"></select>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">
+        <span>AI STATE & RULE LIST</span>
+        <button class="btn primary" onclick="addAiRule()">+ ADD RULE</button>
+      </div>
+      <div class="unit-tabs" id="ai-mode-tabs"></div>
+      <div id="ai-rules-list"></div>
+    </div>
+  </div>
+
+  <!-- VIEW 3: STAGES, RECORDS & SERVER PUZZLES -->
+  <div id="view-stages" class="view-container">
+    <div class="section">
+      <div class="section-title">
+        <span>PILOT CALLSIGN & SERVER API</span>
+        <span id="api-status" class="tag">CHECKING...</span>
+      </div>
+      <div style="display:flex; gap:6px; margin-bottom:6px;">
+        <input type="text" id="pilot-name" value="PILOT-01" maxlength="18" style="flex:1;" />
+        <input type="text" id="api-base-url" value="" placeholder="API URL (e.g. https://xxx.vercel.app)" style="flex:1.4;" onchange="saveApiUrl(this.value)" />
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button class="btn success" style="flex:1;" onclick="verifyAndSubmitRecord()">VERIFY & SUBMIT RECORD</button>
+        <button class="btn primary" onclick="openPuzzleModal()">+ CREATE PUZZLE</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span>CAMPAIGN & CHALLENGE STAGES</span></div>
+      <div id="stage-list"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">
+        <span>LEADERBOARD (FASTEST / LIGHTEST / MIN CPU)</span>
+        <button class="pill" onclick="refreshLeaderboard()">REFRESH</button>
+      </div>
+      <div id="leaderboard-box" style="font-family:var(--font-mono); font-size:11px;"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span>COMMUNITY PUZZLES (SERVER)</span></div>
+      <div id="puzzle-list"></div>
+    </div>
+  </div>
+
+  <!-- BOTTOM NAV -->
+  <div class="bottom-nav">
+    <button class="nav-btn active" id="nav-battle" onclick="switchView('battle')">BATTLE</button>
+    <button class="nav-btn" id="nav-build" onclick="switchView('build')">BUILD & AI</button>
+    <button class="nav-btn" id="nav-stages" onclick="switchView('stages')">STAGES & RANK</button>
+  </div>
+</div>
+
+<!-- RESULT / PUZZLE MODAL -->
+<div class="modal-backdrop" id="modal-backdrop" onclick="if(event.target===this)closeModal()">
+  <div class="modal-card" id="modal-card"></div>
+</div>
+
+<script>
+// ============================================================================
+// MASTER DATA (1:1 with main.py)
+// ============================================================================
+const FRAMES = {
+  light:    { name: "LIGHT",    weight: 80,  max_load: 230, en: 120, hp: 700,  turn: 260, cool: 13, step_invuln_bonus: 0.04, kb_res: 0.0, sense_mult: 1.0, oh_dur: 3.0 },
+  standard: { name: "STANDARD", weight: 120, max_load: 310, en: 140, hp: 1100, turn: 190, cool: 12, step_invuln_bonus: 0.0,  kb_res: 0.0, sense_mult: 1.0, oh_dur: 3.0 },
+  heavy:    { name: "HEAVY",    weight: 200, max_load: 450, en: 160, hp: 1850, turn: 110, cool: 11, step_invuln_bonus: 0.0,  kb_res: 0.5, sense_mult: 1.0, oh_dur: 3.0 },
+  radiator: { name: "RADIATOR", weight: 130, max_load: 320, en: 150, hp: 1050, turn: 180, cool: 20, step_invuln_bonus: 0.0,  kb_res: 0.0, sense_mult: 1.0, oh_dur: 2.0 },
+  stealth:  { name: "STEALTH",  weight: 90,  max_load: 245, en: 135, hp: 680,  turn: 240, cool: 12, step_invuln_bonus: 0.0,  kb_res: 0.0, sense_mult: 0.7, oh_dur: 3.0 },
+};
+
+const CPUS = {
+  simple:   { name: "SIMPLE CHIP",   weight: 10, en: -15, cpu: 6,  max_lines: 4,  max_modes: 1 },
+  tactical: { name: "TACTICAL CORE", weight: 25, en: -35, cpu: 14, max_lines: 8,  max_modes: 2 },
+  super:    { name: "SUPER COMP",    weight: 50, en: -70, cpu: 26, max_lines: 12, max_modes: 3 },
+};
+
+const WEAPONS = {
+  ar: { name: "ASSAULT RIFLE", weight: 40, en: -20, range: 480, dmg: 45,  cd: 0.25, speed: 900,  heat: 3,  pellets: 1, spread: 0.03, kb: 8,  type: "bullet" },
+  mg: { name: "MACHINE GUN",   weight: 45, en: -25, range: 340, dmg: 22,  cd: 0.10, speed: 850,  heat: 2,  pellets: 1, spread: 0.09, kb: 4,  type: "bullet" },
+  sg: { name: "SHOTGUN",       weight: 55, en: -30, range: 220, dmg: 28,  cd: 0.85, speed: 750,  heat: 8,  pellets: 5, spread: 0.28, kb: 38, type: "bullet" },
+  sr: { name: "SNIPER RIFLE",  weight: 65, en: -35, range: 850, dmg: 160, cd: 1.60, speed: 1800, heat: 14, pellets: 1, spread: 0.005,kb: 24, type: "bullet" },
+  lr: { name: "LASER RIFLE",   weight: 60, en: -55, range: 650, dmg: 110, cd: 1.10, speed: 1100, heat: 18, pellets: 1, spread: 0.0,  kb: 6,  type: "laser" },
+  pz: { name: "PLASMA CANNON", weight: 70, en: -45, range: 450, dmg: 75,  cd: 1.00, speed: 520,  heat: 10, pellets: 1, spread: 0.02, kb: 16, type: "plasma", th_dmg: 18 },
+  bl: { name: "BLADE",         weight: 35, en: -15, range: 90,  dmg: 140, cd: 0.65, speed: 0,    heat: 6,  pellets: 1, spread: 0.0,  kb: 22, type: "blade", lunge: 60 },
+  ps: { name: "PULSE GUN",     weight: 35, en: -25, range: 320, dmg: 25,  cd: 0.30, speed: 750,  heat: 4,  pellets: 1, spread: 0.04, kb: 5,  type: "pulse", slow: 0.35 },
+  fl: { name: "FLAMER",        weight: 45, en: -30, range: 180, dmg: 18,  cd: 0.12, speed: 450,  heat: 5,  pellets: 2, spread: 0.24, kb: 3,  type: "flamer", th_dmg: 9 },
+};
+
+const SUBS = {
+  missile: { name: "MICRO MISSILE", weight: 40, en: -20, cd: 6.0 },
+  repair:  { name: "REPAIR BEAM",   weight: 35, en: -25, cd: 5.0 },
+  coolant: { name: "COOLANT PACK",  weight: 20, en: -15, cd: 8.0 },
+  shield:  { name: "ENERGY SHIELD", weight: 30, en: -30, cd: 9.0 },
+  cloak:   { name: "OPTICAL CLOAK", weight: 25, en: -35, cd: 10.0 },
+  emp:     { name: "EMP SHOCK",     weight: 40, en: -30, cd: 10.0 },
+  decoy:   { name: "DECOY POD",     weight: 25, en: -20, cd: 9.0 },
+  jammer:  { name: "JAMMER POD",    weight: 30, en: -25, cd: 8.0 },
+};
+
+const ENGINES = {
+  bal:     { name: "BALANCED",         weight: 30, en: -20, spd: 175, turn_mult: 1.00, step_cd: 2.5 },
+  assault: { name: "ASSAULT THRUSTER", weight: 40, en: -30, spd: 215, turn_mult: 0.90, step_cd: 2.5 },
+  strafe:  { name: "STRAFE ENGINE",    weight: 35, en: -25, spd: 180, turn_mult: 1.05, step_cd: 2.2 },
+  quick:   { name: "QUICK STEP",       weight: 35, en: -25, spd: 170, turn_mult: 1.00, step_cd: 1.2 },
+  pivot:   { name: "PIVOT TURBINE",    weight: 45, en: -30, spd: 150, turn_mult: 1.45, step_cd: 2.5 },
+};
+
+const FIXED_WALLS = [
+  { id: "w1", x: 220, y: 430, w: 120, h: 36, hp: 450, maxHp: 450, destructible: true },
+  { id: "w2", x: 460, y: 430, w: 120, h: 36, hp: 450, maxHp: 450, destructible: true },
+  { id: "w3", x: 220, y: 734, w: 120, h: 36, hp: 450, maxHp: 450, destructible: true },
+  { id: "w4", x: 460, y: 734, w: 120, h: 36, hp: 450, maxHp: 450, destructible: true },
+  { id: "w5", x: 350, y: 575, w: 100, h: 50, hp: 999999, maxHp: 999999, destructible: false },
+];
+
+const COND_TYPES = [
+  ["always", "常に (ALWAYS)"],
+  ["none", "なし (NONE)"],
+  ["self_hp", "自機HP%"],
+  ["self_heat", "自機熱量%"],
+  ["dist", "対象距離(px)"],
+  ["has_los", "射線(1=通/0=遮)"],
+  ["enemy_pos_vs_me", "敵から見た自機角度"],
+  ["incoming_bullet", "接近弾数"],
+  ["sub_ready", "サブ可(1/0)"],
+  ["signal_rx", "シグナル受信"],
+  ["alive_enemy", "生存敵数"],
+  ["elapsed", "経過時間(s)"],
+  ["mode_is", "現在モード"],
+];
+
+const TARGET_TYPES = [
+  ["nearest_enemy", "最近接の敵"],
+  ["lowest_hp_enemy", "最弱HPの敵"],
+  ["highest_hp_enemy", "最大HPの敵"],
+  ["highest_heat_enemy", "最高熱量の敵"],
+  ["farthest_enemy", "最遠方の敵"],
+  ["ally_lowest_hp", "最弱HPの味方"],
+  ["ally_1", "味方1番機"],
+  ["ally_2", "味方2番機"],
+  ["ally_3", "味方3番機"],
+  ["nearest_wall", "最寄りの壁"],
+  ["center_zone", "中央制圧エリア"],
+  ["enemy_core", "敵コア"],
+  ["boss_target", "巨大ボス"],
+  ["incoming_bullet", "飛来弾"],
+  ["self", "自機"],
+];
+
+const ACTION_TYPES = [
+  ["attack_main", "メイン武装攻撃"],
+  ["use_sub", "サブ武装使用"],
+  ["move_approach", "接近"],
+  ["move_retreat", "後退"],
+  ["move_orbit_cw", "時計回り旋回移動"],
+  ["move_orbit_ccw", "反時計回り旋回移動"],
+  ["move_flank_rear", "敵背面へ回り込む"],
+  ["move_cover", "壁裏へ隠れる"],
+  ["move_shield_ally", "味方の盾になる"],
+  ["move_hold", "停止(冷却/命中UP)"],
+  ["step_perp", "垂直ステップ回避"],
+  ["step_back", "後方ステップ回避"],
+  ["send_signal", "シグナル発信(A/B/C)"],
+  ["set_mode", "モード移行(1/2/3)"],
+];
+
+function ruleCpuCost(r) {
+  let cost = 1;
+  for (const c of [r.c1, r.c2]) {
+    if (!c) continue;
+    const t = c.type;
+    if (["none", "always", "self_hp", "elapsed", "mode_is"].includes(t)) cost += 0;
+    else if (["dist", "has_los", "self_heat", "weapon_ready", "sub_ready", "alive_ally", "alive_enemy", "signal_rx"].includes(t)) cost += 1;
+    else cost += 2;
+  }
+  const act = r.action;
+  if (["attack_main", "move_approach", "move_retreat", "move_hold", "set_mode", "send_signal"].includes(act)) cost += 0;
+  else if (["use_sub", "move_orbit_cw", "move_orbit_ccw", "move_cover", "move_shield_ally", "step_perp", "step_back"].includes(act)) cost += 1;
+  else cost += 2;
+  return Math.max(1, cost);
+}
+
+function getPresetAI(role) {
+  if (role === "rusher") {
+    return [
+      [
+        { c1: { type: "self_heat", op: "gte", val: 85, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "self", action: "use_sub", param: "A" },
+        { c1: { type: "incoming_bullet", op: "gte", val: 1, flag: "A" }, c2: { type: "self_heat", op: "lt", val: 80, flag: "A" }, target: "incoming_bullet", action: "step_perp", param: "A" },
+        { c1: { type: "dist", op: "lte", val: 105, flag: "A" }, c2: { type: "always", op: "gte", val: 0, flag: "A" }, target: "nearest_enemy", action: "attack_main", param: "A" },
+        { c1: { type: "always", op: "gte", val: 0, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "nearest_enemy", action: "move_flank_rear", param: "A" },
+      ],
+      [{ c1: { type: "always", op: "gte", val: 0, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "lowest_hp_enemy", action: "move_approach", param: "A" }],
+      []
+    ];
+  }
+  if (role === "sniper") {
+    return [
+      [
+        { c1: { type: "self_hp", op: "lte", val: 35, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "nearest_wall", action: "move_cover", param: "A" },
+        { c1: { type: "incoming_bullet", op: "gte", val: 1, flag: "A" }, c2: { type: "sub_ready", op: "eq", val: 1, flag: "A" }, target: "self", action: "use_sub", param: "A" },
+        { c1: { type: "dist", op: "lte", val: 230, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "nearest_enemy", action: "move_retreat", param: "A" },
+        { c1: { type: "has_los", op: "eq", val: 1, flag: "A" }, c2: { type: "dist", op: "lte", val: 850, flag: "A" }, target: "highest_hp_enemy", action: "attack_main", param: "A" },
+        { c1: { type: "always", op: "gte", val: 0, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "nearest_enemy", action: "move_orbit_cw", param: "A" },
+      ],
+      [{ c1: { type: "always", op: "gte", val: 0, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "nearest_enemy", action: "attack_main", param: "A" }],
+      []
+    ];
+  }
+  if (role === "tank") {
+    return [
+      [
+        { c1: { type: "self_heat", op: "gte", val: 80, flag: "A" }, c2: { type: "sub_ready", op: "eq", val: 1, flag: "A" }, target: "self", action: "use_sub", param: "A" },
+        { c1: { type: "enemy_pos_vs_me", op: "gte", val: 125, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "nearest_enemy", action: "move_orbit_cw", param: "A" },
+        { c1: { type: "dist", op: "lte", val: 450, flag: "A" }, c2: { type: "has_los", op: "eq", val: 1, flag: "A" }, target: "nearest_enemy", action: "attack_main", param: "A" },
+        { c1: { type: "always", op: "gte", val: 0, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "nearest_enemy", action: "move_approach", param: "A" },
+      ],
+      [{ c1: { type: "always", op: "gte", val: 0, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "nearest_enemy", action: "move_approach", param: "A" }],
+      []
+    ];
+  }
+  return [
+    [
+      { c1: { type: "self_heat", op: "gte", val: 82, flag: "A" }, c2: { type: "sub_ready", op: "eq", val: 1, flag: "A" }, target: "self", action: "use_sub", param: "A" },
+      { c1: { type: "incoming_bullet", op: "gte", val: 1, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "incoming_bullet", action: "step_perp", param: "A" },
+      { c1: { type: "dist", op: "lte", val: 480, flag: "A" }, c2: { type: "has_los", op: "eq", val: 1, flag: "A" }, target: "lowest_hp_enemy", action: "attack_main", param: "A" },
+      { c1: { type: "always", op: "gte", val: 0, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "nearest_enemy", action: "move_approach", param: "A" },
+    ],
+    [{ c1: { type: "always", op: "gte", val: 0, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "nearest_enemy", action: "move_approach", param: "A" }],
+    []
+  ];
+}
+
+const STAGES = [
+  {
+    id: "S-01", title: "S-01: IRON VANGUARD SQUAD", mode: "annihilation", seed: 1001,
+    enemies: [
+      { name: "AEGIS-V1", frame: "heavy", cpu: "tactical", weapon: "pz", sub: "emp", engine: "pivot", ai: getPresetAI("tank") },
+      { name: "PYRO-V2", frame: "radiator", cpu: "tactical", weapon: "fl", sub: "coolant", engine: "assault", ai: getPresetAI("rusher") },
+      { name: "PULSE-V3", frame: "standard", cpu: "tactical", weapon: "ps", sub: "jammer", engine: "strafe", ai: getPresetAI("balanced") },
+    ]
+  },
+  {
+    id: "S-02", title: "S-02: CITADEL CORE BREACH", mode: "core_siege", seed: 2002,
+    enemies: [
+      { name: "BASTION-1", frame: "heavy", cpu: "tactical", weapon: "sg", sub: "shield", engine: "pivot", ai: getPresetAI("tank") },
+      { name: "SNIPER-2", frame: "radiator", cpu: "super", weapon: "sr", sub: "missile", engine: "strafe", ai: getPresetAI("sniper") },
+      { name: "GUARD-3", frame: "standard", cpu: "tactical", weapon: "ar", sub: "decoy", engine: "bal", ai: getPresetAI("balanced") },
+    ]
+  },
+  {
+    id: "S-03", title: "S-03: CENTRAL NEXUS DOMINION", mode: "zone_control", seed: 3003,
+    enemies: [
+      { name: "WARDEN-1", frame: "heavy", cpu: "tactical", weapon: "fl", sub: "emp", engine: "pivot", ai: getPresetAI("tank") },
+      { name: "BLADE-2", frame: "light", cpu: "tactical", weapon: "bl", sub: "cloak", engine: "assault", ai: getPresetAI("rusher") },
+      { name: "LASER-3", frame: "radiator", cpu: "tactical", weapon: "lr", sub: "coolant", engine: "strafe", ai: getPresetAI("sniper") },
+    ]
+  },
+  {
+    id: "S-04", title: "S-04: TITAN COLOSSUS RAID", mode: "boss_raid", seed: 4004,
+    enemies: [
+      { name: "COLOSSUS-MK4", frame: "heavy", cpu: "super", weapon: "pz", sub: "emp", engine: "pivot", ai: getPresetAI("tank") },
+    ]
+  },
+];
+
+// ============================================================================
+// AUDIO SYNTHESIZER (Web Audio API - Zero External Assets)
+// ============================================================================
+let audioCtx = null;
+let sfxEnabled = true;
+function toggleSound() {
+  sfxEnabled = !sfxEnabled;
+  document.getElementById("btn-sound").textContent = sfxEnabled ? "SFX:ON" : "SFX:OFF";
+}
+function playTone(freq, type = "triangle", dur = 0.06, gainVal = 0.04) {
+  if (!sfxEnabled) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    g.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+    osc.connect(g);
+    g.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + dur);
+  } catch (_) {}
+}
+
+// ============================================================================
+// STATE & PERSISTENCE
+// ============================================================================
+const STORAGE_KEY = "code_colosseum_state_v1";
+let state = {
+  squad: [
+    { name: "VANGUARD-1", frame: "standard", cpu: "tactical", weapon: "ar", sub: "shield", engine: "bal", ai: getPresetAI("balanced") },
+    { name: "STRIKER-2", frame: "light", cpu: "tactical", weapon: "bl", sub: "cloak", engine: "assault", ai: getPresetAI("rusher") },
+    { name: "SNIPER-3", frame: "radiator", cpu: "super", weapon: "sr", sub: "missile", engine: "strafe", ai: getPresetAI("sniper") },
+  ],
+  selectedUnitIdx: 0,
+  selectedAiMode: 1,
+  stageId: "S-01",
+  customEnemySquad: null,
+  apiBaseUrl: "",
+  localRecords: [],
+};
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      state = Object.assign(state, parsed);
+    }
+  } catch (_) {}
+  if (!state.apiBaseUrl) {
+    state.apiBaseUrl = window.location.origin || "";
+  }
+  document.getElementById("api-base-url").value = state.apiBaseUrl;
+}
+function saveState() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+}
+function saveApiUrl(val) {
+  state.apiBaseUrl = val.trim();
+  saveState();
+  checkApiHealth();
+}
+
+// ============================================================================
+// DETERMINISTIC RNG & PHYSICS / SIMULATION ENGINE
+// ============================================================================
+class SeededRNG {
+  constructor(seed) { this.s = (Number(seed) >>> 0) || 1337; }
+  next() {
+    this.s = (this.s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(this.s ^ (this.s >>> 15), 1 | this.s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  range(a, b) { return a + (b - a) * this.next(); }
+}
+
+function segIntersectsRect(x1, y1, x2, y2, rx, ry, rw, rh) {
+  let tmin = 0, tmax = 1;
+  const dx = x2 - x1, dy = y2 - y1;
+  const checks = [[-dx, x1 - rx], [dx, (rx + rw) - x1], [-dy, y1 - ry], [dy, (ry + rh) - y1]];
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-9) { if (q < 0) return false; }
+    else {
+      const t = q / p;
+      if (p < 0) { if (t > tmax) return false; if (t > tmin) tmin = t; }
+      else { if (t < tmin) return false; if (t < tmax) tmax = t; }
+    }
+  }
+  return tmin <= tmax;
+}
+
+function hasLos(x1, y1, x2, y2, walls) {
+  for (const w of walls) {
+    if (w.hp > 0 && segIntersectsRect(x1, y1, x2, y2, w.x, w.y, w.w, w.h)) return false;
+  }
+  return true;
+}
+
+function circleRectPush(x, y, r, w) {
+  const cx = Math.max(w.x, Math.min(x, w.x + w.w));
+  const cy = Math.max(w.y, Math.min(y, w.y + w.h));
+  const dx = x - cx, dy = y - cy;
+  const d2 = dx * dx + dy * dy;
+  if (d2 < r * r) {
+    const d = Math.sqrt(d2) || 0.001;
+    const ov = r - d;
+    return [x + (dx / d) * ov, y + (dy / d) * ov];
+  }
+  return [x, y];
+}
+
+function angleDiffDeg(a, b) {
+  const d = (((b - a + 180) % 360) + 360) % 360 - 180;
+  return Math.abs(d);
+}
+
+function computeUnitMetrics(u) {
+  const f = FRAMES[u.frame] || FRAMES.standard;
+  const c = CPUS[u.cpu] || CPUS.tactical;
+  const w = WEAPONS[u.weapon] || WEAPONS.ar;
+  const s = SUBS[u.sub] || SUBS.shield;
+  const e = ENGINES[u.engine] || ENGINES.bal;
+
+  const weight = f.weight + c.weight + w.weight + s.weight + e.weight;
+  const en = f.en + c.en + w.en + s.en + e.en;
+  let cpuUsed = 0;
+  for (let m = 0; m < c.max_modes; m++) {
+    const list = (u.ai && u.ai[m]) || [];
+    for (const r of list) cpuUsed += ruleCpuCost(r);
+  }
+  const wRatio = weight / f.max_load;
+  const speedFactor = Math.max(0.45, 1.0 - Math.max(0, wRatio - 0.5) * 0.6);
+  const moveSpd = e.spd * speedFactor;
+  const turnSpd = f.turn * e.turn_mult * speedFactor;
+  const valid = weight <= f.max_load && en >= 0 && cpuUsed <= c.cpu;
+  return { f, c, w, s, e, weight, en, cpuUsed, moveSpd, turnSpd, valid };
+}
+
+// Battle runtime state
+let sim = null;
+let paused = false;
+let speedMult = 1.0;
+let lastFrameMs = performance.now();
+let accumulator = 0.0;
+
+function getCurrentStage() {
+  return STAGES.find(st => st.id === state.stageId) || STAGES[0];
+}
+
+function resetBattle() {
+  const stg = getCurrentStage();
+  const gMode = document.getElementById("mode-select").value;
+  const enemyBuilds = state.customEnemySquad || stg.enemies;
+  sim = createSimulation(state.squad, enemyBuilds, gMode, stg.seed, 90.0);
+  paused = false;
+  document.getElementById("btn-pause").textContent = "PAUSE";
+  renderTelemetry();
+}
+
+function createSimulation(teamA, teamB, gameMode, seed, maxSec) {
+  const rng = new SeededRNG(seed);
+  const walls = FIXED_WALLS.map(w => ({ ...w }));
+  const coreB = gameMode === "core_siege" ? { hp: 1200, maxHp: 1200, x: 400, y: 110, r: 34 } : null;
+  const zone = gameMode === "zone_control" ? { x: 400, y: 600, r: 150, aTime: 0, bTime: 0, goal: 18 } : null;
+  const boss = gameMode === "boss_raid" ? { hp: 3600, maxHp: 3600, x: 400, y: 240, r: 46, atkCd: 0.85 } : null;
+
+  function makeUnit(idx, side, b) {
+    const m = computeUnitMetrics(b);
+    const xs = [240, 400, 560];
+    let x = xs[idx % 3];
+    let y = side === "A" ? 980 : 220;
+    if (gameMode === "boss_raid" && side === "B") { x = 400; y = 240; }
+    return {
+      id: `${side}${idx + 1}`, side, idx, build: b, metrics: m,
+      x, y, vx: 0, vy: 0, r: 24,
+      angle: side === "A" ? -90 : 90,
+      hp: m.f.hp, maxHp: m.f.hp,
+      heat: 0, ohTimer: 0, ohDur: m.f.oh_dur, coolRate: m.f.cool,
+      moveSpd: m.moveSpd, turnSpd: m.turnSpd,
+      kbRes: m.f.kb_res, senseMult: m.f.sense_mult,
+      stepInvulnBonus: m.f.step_invuln_bonus, stepCdMax: m.e.step_cd,
+      atkCd: 0, subCd: 0, stepCd: 0, stepTimer: 0, stepVx: 0, stepVy: 0,
+      shieldTimer: 0, cloakTimer: 0, stunTimer: 0, jamTimer: 0,
+      slowTimer: 0, slowFactor: 0, odTimer: 0,
+      mode: 1, signals: { A: 0, B: 0, C: 0 },
+      activeRuleText: "INIT", dmgDealt: 0,
+    };
+  }
+
+  const unitsA = teamA.slice(0, 3).map((b, i) => makeUnit(i, "A", b));
+  const unitsB = (gameMode === "boss_raid" ? teamB.slice(0, 1) : teamB.slice(0, 3)).map((b, i) => makeUnit(i, "B", b));
+
+  return {
+    rng, walls, coreB, zone, boss, gameMode, maxSec,
+    elapsed: 0, tickCount: 0, finished: false, winner: null, reason: "",
+    unitsA, unitsB, bullets: [], decoys: [], particles: [],
+  };
+}
+
+function stepSimTick(s) {
+  if (s.finished) return;
+  const dt = 1 / 60;
+  s.elapsed += dt;
+  s.tickCount += 1;
+
+  const sdFactor = s.elapsed > (s.maxSec - 30) ? Math.max(0, (s.elapsed - (s.maxSec - 30)) / 30) : 0;
+  const marginX = 180 * sdFactor;
+  const marginY = 260 * sdFactor;
+
+  const alive = (side) => (side === "A" ? s.unitsA : s.unitsB).filter(u => u.hp > 0);
+
+  for (const u of [...s.unitsA, ...s.unitsB]) {
+    if (u.hp <= 0) continue;
+    u.atkCd = Math.max(0, u.atkCd - dt);
+    u.subCd = Math.max(0, u.subCd - dt);
+    u.stepCd = Math.max(0, u.stepCd - dt);
+    u.shieldTimer = Math.max(0, u.shieldTimer - dt);
+    u.cloakTimer = Math.max(0, u.cloakTimer - dt);
+    u.stunTimer = Math.max(0, u.stunTimer - dt);
+    u.jamTimer = Math.max(0, u.jamTimer - dt);
+    u.slowTimer = Math.max(0, u.slowTimer - dt);
+    u.odTimer = Math.max(0, u.odTimer - dt);
+    for (const k of ["A", "B", "C"]) u.signals[k] = Math.max(0, u.signals[k] - dt);
+
+    if (u.ohTimer > 0) {
+      u.ohTimer -= dt;
+      u.heat = Math.max(0, u.heat - u.coolRate * 1.5 * dt);
+      if (u.ohTimer <= 0) u.heat = Math.min(u.heat, 30);
+    } else {
+      const moving = Math.hypot(u.vx, u.vy) >= 5;
+      u.heat = Math.max(0, u.heat - u.coolRate * (moving ? 0.7 : 1.3) * dt);
+      if (u.heat >= 100) {
+        u.heat = 100;
+        u.ohTimer = u.ohDur;
+        playTone(130, "sawtooth", 0.22, 0.05);
+      }
+    }
+
+    if (sdFactor > 0 && (u.x < marginX || u.x > 800 - marginX || u.y < marginY || u.y > 1200 - marginY)) {
+      u.hp -= 95 * dt;
+    }
+  }
+
+  s.decoys = s.decoys.filter(d => { d.ttl -= dt; return d.ttl > 0 && d.hp > 0; });
+
+  if (s.boss && s.boss.hp > 0) {
+    s.boss.atkCd -= dt;
+    if (s.boss.atkCd <= 0) {
+      s.boss.atkCd = 0.95;
+      const targets = alive("A");
+      if (targets.length) {
+        const tgt = targets[s.tickCount % targets.length];
+        const ang = Math.atan2(tgt.y - s.boss.y, tgt.x - s.boss.x);
+        for (const off of [-0.24, -0.08, 0.08, 0.24]) {
+          s.bullets.push({
+            side: "B", owner: null, x: s.boss.x, y: s.boss.y,
+            vx: Math.cos(ang + off) * 580, vy: Math.sin(ang + off) * 580,
+            dmg: 42, thDmg: 8, kb: 12, wtype: "bullet", ttl: 2.4, hitIds: new Set()
+          });
+        }
+      }
+    }
+  }
+
+  for (const u of [...s.unitsA, ...s.unitsB]) {
+    if (u.hp <= 0) continue;
+    if (s.gameMode === "boss_raid" && u.side === "B") continue;
+    const enemies = alive(u.side === "A" ? "B" : "A");
+    const allies = alive(u.side).filter(x => x.id !== u.id);
+
+    if (u.stunTimer > 0 || u.ohTimer > 0) {
+      u.vx *= 0.8; u.vy *= 0.8;
+      u.activeRuleText = u.ohTimer > 0 ? "OVERHEAT LOCK" : "STUNNED";
+      continue;
+    }
+
+    if (u.stepTimer > 0) {
+      u.stepTimer -= dt;
+      u.x += u.stepVx * dt;
+      u.y += u.stepVy * dt;
+    } else {
+      const mIdx = Math.min(u.mode - 1, (u.build.ai || []).length - 1);
+      const rules = ((u.build.ai && u.build.ai[mIdx]) || []).slice(0, u.metrics.c.max_lines);
+      let chosen = null;
+
+      function resolveTarget(tkey) {
+        const eDecoys = s.decoys.filter(d => d.side !== u.side && d.hp > 0);
+        if (tkey === "self") return { x: u.x, y: u.y, hp: u.hp, maxHp: u.maxHp, heat: u.heat, angle: u.angle };
+        if (tkey === "center_zone") return { x: 400, y: 600, hp: 1, maxHp: 1, heat: 0, angle: 0 };
+        if (tkey === "enemy_core" && s.coreB) return { x: s.coreB.x, y: s.coreB.y, hp: s.coreB.hp, maxHp: s.coreB.maxHp, heat: 0, angle: 0 };
+        if (tkey === "boss_target" && s.boss && s.boss.hp > 0) return { x: s.boss.x, y: s.boss.y, hp: s.boss.hp, maxHp: s.boss.maxHp, heat: 0, angle: 0 };
+        if (tkey === "nearest_wall") {
+          let best = null, bd = 1e9;
+          for (const w of s.walls) {
+            if (w.hp > 0) {
+              const cx = w.x + w.w * 0.5, cy = w.y + w.h * 0.5;
+              const d = Math.hypot(cx - u.x, cy - u.y);
+              if (d < bd) { bd = d; best = { x: cx, y: cy, hp: w.hp, maxHp: w.maxHp, heat: 0, angle: 0 }; }
+            }
+          }
+          return best;
+        }
+        if (tkey === "incoming_bullet") {
+          let best = null, bd = 280;
+          for (const b of s.bullets) {
+            if (b.side !== u.side) {
+              const d = Math.hypot(b.x - u.x, b.y - u.y);
+              if (d < bd) { bd = d; best = { x: b.x, y: b.y, vx: b.vx, vy: b.vy, hp: 1, maxHp: 1, heat: 0, angle: 0 }; }
+            }
+          }
+          return best;
+        }
+        if (tkey === "ally_lowest_hp" && allies.length) {
+          return allies.reduce((a, b) => (a.hp / a.maxHp < b.hp / b.maxHp ? a : b));
+        }
+        if (tkey && tkey.startsWith("ally_")) {
+          const idx = parseInt(tkey.split("_")[1], 10) - 1;
+          if (idx >= 0 && idx < allies.length) return allies[idx];
+        }
+        const vis = enemies.filter(e => !(e.cloakTimer > 0 && Math.hypot(e.x - u.x, e.y - u.y) > 180));
+        const pool = vis.length ? vis : enemies;
+        if (eDecoys.length && s.rng.next() < 0.75 && ["nearest_enemy", "lowest_hp_enemy", "highest_hp_enemy"].includes(tkey)) {
+          return { x: eDecoys[0].x, y: eDecoys[0].y, hp: eDecoys[0].hp, maxHp: eDecoys[0].maxHp, heat: 0, angle: 0 };
+        }
+        if (!pool.length) return null;
+        if (tkey === "farthest_enemy") return pool.reduce((a, b) => (Math.hypot(a.x - u.x, a.y - u.y) > Math.hypot(b.x - u.x, b.y - u.y) ? a : b));
+        if (tkey === "lowest_hp_enemy") return pool.reduce((a, b) => (a.hp < b.hp ? a : b));
+        if (tkey === "highest_hp_enemy") return pool.reduce((a, b) => (a.hp > b.hp ? a : b));
+        if (tkey === "highest_heat_enemy") return pool.reduce((a, b) => (a.heat > b.heat ? a : b));
+        return pool.reduce((a, b) => (Math.hypot(a.x - u.x, a.y - u.y) < Math.hypot(b.x - u.x, b.y - u.y) ? a : b));
+      }
+
+      function checkCond(c, tgt) {
+        if (!c || c.type === "none" || c.type === "always") return true;
+        const val = Number(c.val ?? 50);
+        const op = c.op || "gte";
+        if (c.type === "self_hp") { const pct = (u.hp / u.maxHp) * 100; return op === "gte" ? pct >= val : pct <= val; }
+        if (c.type === "self_heat") return op === "gte" ? u.heat >= val : u.heat <= val;
+        if (c.type === "elapsed") return op === "gte" ? s.elapsed >= val : s.elapsed <= val;
+        if (c.type === "mode_is") return u.mode === Math.round(val);
+        if (c.type === "signal_rx") return (u.signals[c.flag || "A"] || 0) > 0;
+        if (c.type === "alive_enemy") {
+          const cnt = enemies.length + (s.boss && s.boss.hp > 0 && u.side === "A" ? 1 : 0);
+          return op === "gte" ? cnt >= val : cnt <= val;
+        }
+        if (c.type === "sub_ready") return (u.subCd <= 0 ? 1 : 0) === Math.round(val);
+        if (c.type === "incoming_bullet") {
+          const inc = s.bullets.filter(b => b.side !== u.side && Math.hypot(b.x - u.x, b.y - u.y) < 260).length;
+          return inc >= Math.max(1, Math.round(val));
+        }
+        if (!tgt) return false;
+        const dist = Math.hypot(tgt.x - u.x, tgt.y - u.y);
+        if (c.type === "dist") return op === "lte" ? dist <= val : dist >= val;
+        if (c.type === "has_los") return (hasLos(u.x, u.y, tgt.x, tgt.y, s.walls) ? 1 : 0) === Math.round(val);
+        if (c.type === "enemy_pos_vs_me" && typeof tgt.angle === "number") {
+          const angToMe = Math.atan2(u.y - tgt.y, u.x - tgt.x) * 180 / Math.PI;
+          const diff = angleDiffDeg(tgt.angle, angToMe);
+          return op === "gte" ? diff >= val : diff <= val;
+        }
+        return true;
+      }
+
+      for (const r of rules) {
+        const tObj = resolveTarget(r.target);
+        if (checkCond(r.c1, tObj) && checkCond(r.c2, tObj)) { chosen = r; break; }
+      }
+
+      if (chosen) {
+        u.activeRuleText = `M${u.mode}:${chosen.action}→${chosen.target}`;
+        const tObj = resolveTarget(chosen.target);
+        const act = chosen.action;
+
+        if (act === "set_mode") {
+          u.mode = Math.max(1, Math.min(u.metrics.c.max_modes, parseInt(chosen.param || "2", 10) || 2));
+        } else if (act === "send_signal") {
+          const ch = ["A", "B", "C"].includes(chosen.param) ? chosen.param : "A";
+          for (const a of [...allies, u]) a.signals[ch] = 3.5;
+        }
+
+        let aimAng = u.angle;
+        if (tObj && !["self", "nearest_wall", "incoming_bullet", "center_zone"].includes(chosen.target)) {
+          aimAng = Math.atan2(tObj.y - u.y, tObj.x - u.x) * 180 / Math.PI;
+          const jamPen = u.jamTimer > 0 ? 0.65 : 1.0;
+          const maxTurn = u.turnSpd * jamPen * dt;
+          const diff = (((aimAng - u.angle + 180) % 360) + 360) % 360 - 180;
+          u.angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
+          u.angle = (((u.angle + 180) % 360) + 360) % 360 - 180;
+        }
+
+        let spd = u.moveSpd;
+        if (u.slowTimer > 0) spd *= (1 - u.slowFactor);
+        if (u.odTimer > 0) spd *= 1.35;
+
+        let mvx = 0, mvy = 0;
+        if (act === "step_perp" && u.stepCd <= 0) {
+          u.stepCd = u.stepCdMax; u.stepTimer = 0.18;
+          u.heat = Math.min(100, u.heat + 8);
+          const rad = aimAng * Math.PI / 180 + (s.tickCount % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+          u.stepVx = Math.cos(rad) * 500; u.stepVy = Math.sin(rad) * 500;
+          playTone(540, "sine", 0.05, 0.03);
+        } else if (act === "step_back" && u.stepCd <= 0) {
+          u.stepCd = u.stepCdMax; u.stepTimer = 0.18;
+          u.heat = Math.min(100, u.heat + 8);
+          const rad = aimAng * Math.PI / 180 + Math.PI;
+          u.stepVx = Math.cos(rad) * 500; u.stepVy = Math.sin(rad) * 500;
+          playTone(480, "sine", 0.05, 0.03);
+        } else if (tObj && act !== "move_hold") {
+          const dx = tObj.x - u.x, dy = tObj.y - u.y;
+          const d = Math.hypot(dx, dy) || 1;
+          const ux = dx / d, uy = dy / d;
+          if (act === "move_approach") { mvx = ux * spd; mvy = uy * spd; }
+          else if (act === "move_retreat") { mvx = -ux * spd; mvy = -uy * spd; }
+          else if (act === "move_orbit_cw") { mvx = (-uy + ux * 0.2) * spd; mvy = (ux + uy * 0.2) * spd; }
+          else if (act === "move_orbit_ccw") { mvx = (uy + ux * 0.2) * spd; mvy = (-ux + uy * 0.2) * spd; }
+          else if (act === "move_flank_rear" && typeof tObj.angle === "number") {
+            const rr = (tObj.angle + 180) * Math.PI / 180;
+            const tx = tObj.x + Math.cos(rr) * 75, ty = tObj.y + Math.sin(rr) * 75;
+            const rdx = tx - u.x, rdy = ty - u.y, rd = Math.hypot(rdx, rdy) || 1;
+            mvx = (rdx / rd) * spd; mvy = (rdy / rd) * spd;
+          } else if (act === "move_cover" && enemies.length) {
+            const ne = enemies[0];
+            const adx = tObj.x - ne.x, ady = tObj.y - ne.y, ad = Math.hypot(adx, ady) || 1;
+            const gx = tObj.x + (adx / ad) * 48, gy = tObj.y + (ady / ad) * 48;
+            const gdx = gx - u.x, gdy = gy - u.y, gd = Math.hypot(gdx, gdy) || 1;
+            if (gd > 10) { mvx = (gdx / gd) * spd; mvy = (gdy / gd) * spd; }
+          } else if (act === "move_shield_ally" && allies.length && enemies.length) {
+            const aRef = allies.reduce((a, b) => (a.hp < b.hp ? a : b));
+            const ne = enemies[0];
+            const adx = ne.x - aRef.x, ady = ne.y - aRef.y, ad = Math.hypot(adx, ady) || 1;
+            const gx = aRef.x + (adx / ad) * 55, gy = aRef.y + (ady / ad) * 55;
+            const gdx = gx - u.x, gdy = gy - u.y, gd = Math.hypot(gdx, gdy) || 1;
+            if (gd > 10) { mvx = (gdx / gd) * spd; mvy = (gdy / gd) * spd; }
+          }
+        }
+
+        u.vx = mvx; u.vy = mvy;
+        u.x += mvx * dt; u.y += mvy * dt;
+
+        if (act === "use_sub" && u.subCd <= 0) {
+          const sname = u.build.sub;
+          u.subCd = u.metrics.s.cd;
+          playTone(680, "triangle", 0.08, 0.04);
+          if (sname === "coolant") u.heat = Math.max(0, u.heat - 50);
+          else if (sname === "shield") u.shieldTimer = 2.5;
+          else if (sname === "cloak") u.cloakTimer = 3.5;
+          else if (sname === "jammer") {
+            u.jamTimer = 3.5;
+            for (const e of enemies) if (Math.hypot(e.x - u.x, e.y - u.y) <= 220) e.jamTimer = 3.5;
+          } else if (sname === "emp") {
+            for (const e of enemies) if (Math.hypot(e.x - u.x, e.y - u.y) <= 160) e.stunTimer = 1.5;
+          } else if (sname === "decoy") {
+            s.decoys.push({ side: u.side, x: u.x, y: u.y, hp: 350, maxHp: 350, ttl: 5.0 });
+          } else if (sname === "repair" && allies.length) {
+            const aTgt = allies.reduce((a, b) => (a.hp / a.maxHp < b.hp / b.maxHp ? a : b));
+            if (Math.hypot(aTgt.x - u.x, aTgt.y - u.y) <= 420) aTgt.hp = Math.min(aTgt.maxHp, aTgt.hp + 220);
+          } else if (sname === "missile" && tObj) {
+            for (let k = 0; k < 3; k++) {
+              const am = (aimAng + (k - 1) * 28) * Math.PI / 180;
+              s.bullets.push({
+                side: u.side, owner: u, x: u.x, y: u.y,
+                vx: Math.cos(am) * 440, vy: Math.sin(am) * 440,
+                dmg: 40, thDmg: 4, kb: 8, wtype: "missile", ttl: 2.6, targetRef: tObj, hitIds: new Set()
+              });
+            }
+          }
+        }
+
+        if (act === "attack_main" && tObj && u.atkCd <= 0) {
+          const w = u.metrics.w;
+          const dist = Math.hypot(tObj.x - u.x, tObj.y - u.y);
+          const losOk = w.type === "blade" || hasLos(u.x, u.y, tObj.x, tObj.y, s.walls);
+          if (dist <= w.range && losOk) {
+            u.atkCd = w.cd;
+            u.heat = Math.min(100, u.heat + w.heat);
+            if (u.cloakTimer > 0) u.cloakTimer = 0;
+            playTone(w.type === "blade" ? 320 : 220, w.type === "laser" ? "sine" : "square", 0.045, 0.025);
+            if (w.type === "blade") {
+              const rad = aimAng * Math.PI / 180;
+              u.x += Math.cos(rad) * (w.lunge || 50);
+              u.y += Math.sin(rad) * (w.lunge || 50);
+              for (const e of enemies) {
+                if (Math.hypot(e.x - u.x, e.y - u.y) <= 82) {
+                  const dmg = w.dmg * (e.ohTimer > 0 ? 1.3 : 1.0);
+                  e.hp -= dmg; u.dmgDealt += dmg;
+                }
+              }
+            } else {
+              const jamSp = u.jamTimer > 0 ? 0.14 : 0;
+              for (let p = 0; p < w.pellets; p++) {
+                const sp = s.rng.range(-w.spread - jamSp, w.spread + jamSp);
+                const rad = aimAng * Math.PI / 180 + sp;
+                s.bullets.push({
+                  side: u.side, owner: u, x: u.x, y: u.y,
+                  vx: Math.cos(rad) * w.speed, vy: Math.sin(rad) * w.speed,
+                  dmg: w.dmg, thDmg: w.th_dmg || 0, kb: w.kb, wtype: w.type,
+                  slow: w.slow || 0, ttl: 1.6, hitIds: new Set()
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    u.x = Math.max(28, Math.min(772, u.x));
+    u.y = Math.max(28, Math.min(1172, u.y));
+    for (const w of s.walls) {
+      if (w.hp > 0) [u.x, u.y] = circleRectPush(u.x, u.y, u.r, w);
+    }
+  }
+
+  // Bullets
+  const nextBullets = [];
+  for (const b of s.bullets) {
+    b.ttl -= dt;
+    if (b.ttl <= 0) continue;
+    if (b.wtype === "missile" && b.targetRef && b.targetRef.hp > 0) {
+      const desA = Math.atan2(b.targetRef.y - b.y, b.targetRef.x - b.x);
+      let curA = Math.atan2(b.vy, b.vx);
+      const diff = (((desA - curA + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+      curA += Math.max(-4.2 * dt, Math.min(4.2 * dt, diff));
+      const spdM = Math.hypot(b.vx, b.vy);
+      b.vx = Math.cos(curA) * spdM; b.vy = Math.sin(curA) * spdM;
+    }
+    const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt;
+    let hitWall = false;
+    for (const w of s.walls) {
+      if (w.hp > 0 && segIntersectsRect(b.x, b.y, nx, ny, w.x, w.y, w.w, w.h)) {
+        if (w.destructible) w.hp -= b.dmg * 0.8;
+        hitWall = true; break;
+      }
+    }
+    b.x = nx; b.y = ny;
+    if (hitWall) continue;
+
+    let consumed = false;
+    for (const e of alive(b.side === "A" ? "B" : "A")) {
+      if (b.hitIds.has(e.id)) continue;
+      const invuln = (e.stepCdMax - e.stepCd) <= (0.12 + e.stepInvulnBonus) && e.stepTimer > 0;
+      if (invuln) continue;
+      if (Math.hypot(e.x - b.x, e.y - b.y) <= e.r + 7) {
+        b.hitIds.add(e.id);
+        const angB = Math.atan2(b.y - e.y, b.x - e.x) * 180 / Math.PI;
+        const theta = angleDiffDeg(e.angle, angB);
+        const armMult = theta < 50 ? (e.shieldTimer > 0 ? 0 : 0.5) : (theta < 130 ? 1.0 : 2.0);
+        const ohMult = e.ohTimer > 0 ? 1.3 : 1.0;
+        const dmg = b.dmg * armMult * ohMult;
+        e.hp -= dmg;
+        if (b.owner) b.owner.dmgDealt += dmg;
+        if (b.thDmg > 0) {
+          const thM = Math.hypot(e.vx, e.vy) < 5 ? 1.3 : 1.0;
+          e.heat = Math.min(100, e.heat + b.thDmg * thM);
+        }
+        if (b.slow > 0) { e.slowTimer = 2.0; e.slowFactor = b.slow; }
+        const kb = b.kb * (1 - e.kbRes);
+        const bSpd = Math.hypot(b.vx, b.vy) || 1;
+        e.x += (b.vx / bSpd) * kb; e.y += (b.vy / bSpd) * kb;
+        s.particles.push({ x: b.x, y: b.y, life: 0.22, color: b.side === "A" ? "#25e6ff" : "#ff3b8d" });
+        consumed = true;
+        break;
+      }
+    }
+
+    if (!consumed && b.side === "A") {
+      if (s.coreB && s.coreB.hp > 0 && Math.hypot(s.coreB.x - b.x, s.coreB.y - b.y) <= s.coreB.r + 7) {
+        s.coreB.hp -= b.dmg;
+        if (b.owner) b.owner.dmgDealt += b.dmg;
+        consumed = true;
+      } else if (s.boss && s.boss.hp > 0 && Math.hypot(s.boss.x - b.x, s.boss.y - b.y) <= s.boss.r + 7) {
+        s.boss.hp -= b.dmg;
+        if (b.owner) b.owner.dmgDealt += b.dmg;
+        consumed = true;
+      }
+    }
+
+    if (!consumed && b.x >= 0 && b.x <= 800 && b.y >= 0 && b.y <= 1200) nextBullets.push(b);
+  }
+  s.bullets = nextBullets;
+
+  s.particles = s.particles.filter(pt => { pt.life -= dt; return pt.life > 0; });
+
+  if (s.zone) {
+    const aIn = alive("A").some(u => Math.hypot(u.x - s.zone.x, u.y - s.zone.y) <= s.zone.r);
+    const bIn = alive("B").some(u => Math.hypot(u.x - s.zone.x, u.y - s.zone.y) <= s.zone.r);
+    if (aIn && !bIn) { s.zone.aTime += dt; if (s.zone.aTime >= s.zone.goal) { endSim(s, "A", "ZONE_CAPTURED"); return; } }
+    else if (bIn && !aIn) { s.zone.bTime += dt; if (s.zone.bTime >= s.zone.goal) { endSim(s, "B", "ZONE_CAPTURED"); return; } }
+  }
+
+  if (s.gameMode === "core_siege" && s.coreB && s.coreB.hp <= 0) { endSim(s, "A", "CORE_DESTROYED"); return; }
+  if (s.gameMode === "boss_raid" && s.boss && s.boss.hp <= 0) { endSim(s, "A", "BOSS_DEFEATED"); return; }
+  if (s.gameMode !== "boss_raid" && alive("B").length === 0) { endSim(s, "A", "ENEMY_WIPED"); return; }
+  if (alive("A").length === 0) { endSim(s, "B", "ALLY_WIPED"); return; }
+
+  if (s.elapsed >= s.maxSec) {
+    const hpA = s.unitsA.reduce((acc, u) => acc + Math.max(0, u.hp), 0) / Math.max(1, s.unitsA.reduce((acc, u) => acc + u.maxHp, 0));
+    const hpB = s.unitsB.reduce((acc, u) => acc + Math.max(0, u.hp), 0) / Math.max(1, s.unitsB.reduce((acc, u) => acc + u.maxHp, 0));
+    endSim(s, hpA >= hpB ? "A" : "B", "TIMEOUT_HP");
+  }
+}
+
+function endSim(s, winner, reason) {
+  s.finished = true;
+  s.winner = winner;
+  s.reason = reason;
+  playTone(winner === "A" ? 660 : 180, "triangle", 0.35, 0.06);
+  showResultModal(s);
+}
+
+function showResultModal(s) {
+  const isWin = s.winner === "A";
+  const timeStr = s.elapsed.toFixed(2);
+  let rowsHtml = s.unitsA.map(u => `<div>${u.build.name}: HP ${Math.max(0, Math.round(u.hp))}/${u.maxHp} | DMG ${Math.round(u.dmgDealt)}</div>`).join("");
+  document.getElementById("modal-card").innerHTML = `
+    <h3 style="margin:0 0 8px; color:${isWin ? "var(--cyan)" : "var(--magenta)"}; font-family:var(--font-mono);">
+      ${isWin ? "VICTORY // MISSION ACCOMPLISHED" : "DEFEAT // SQUAD DOWN"}
+    </h3>
+    <div style="font-family:var(--font-mono); margin-bottom:8px;">
+      TIME: <b>${timeStr}s</b> | REASON: <b>${s.reason}</b>
+    </div>
+    <div style="background:var(--panel-2); padding:8px; border-radius:6px; margin-bottom:10px; font-family:var(--font-mono); font-size:11px;">
+      ${rowsHtml}
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+      ${isWin ? `<button class="btn success" onclick="closeModal(); verifyAndSubmitRecord(${timeStr})">SUBMIT RECORD</button>` : ""}
+      <button class="btn primary" onclick="closeModal(); resetBattle()">RETRY</button>
+      <button class="btn" onclick="closeModal()">CLOSE</button>
+    </div>
+  `;
+  document.getElementById("modal-backdrop").classList.add("open");
+}
+function closeModal() { document.getElementById("modal-backdrop").classList.remove("open"); }
+
+// ============================================================================
+// CANVAS RENDERER
+// ============================================================================
+const canvas = document.getElementById("arena");
+const ctx = canvas.getContext("2d");
+
+function renderArena(s) {
+  ctx.clearRect(0, 0, 800, 1200);
+  // Tactical grid
+  ctx.strokeStyle = "rgba(37, 230, 255, 0.06)";
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx <= 800; gx += 50) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, 1200); ctx.stroke(); }
+  for (let gy = 0; gy <= 1200; gy += 50) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(800, gy); ctx.stroke(); }
+
+  // Zone control ring
+  if (s.zone) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 176, 32, 0.65)";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath(); ctx.arc(s.zone.x, s.zone.y, s.zone.r, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = "rgba(255, 176, 32, 0.06)";
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Sudden death border
+  if (s.elapsed > s.maxSec - 30) {
+    const sdf = Math.max(0, (s.elapsed - (s.maxSec - 30)) / 30);
+    const mx = 180 * sdf, my = 260 * sdf;
+    ctx.strokeStyle = "rgba(255, 68, 68, 0.85)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(mx, my, 800 - mx * 2, 1200 - my * 2);
+  }
+
+  // Walls
+  for (const w of s.walls) {
+    if (w.hp <= 0) continue;
+    ctx.fillStyle = w.destructible ? "rgba(127, 147, 181, 0.24)" : "rgba(45, 66, 102, 0.55)";
+    ctx.strokeStyle = w.destructible ? "#7f93b5" : "#4b6a9e";
+    ctx.lineWidth = 2;
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.strokeRect(w.x, w.y, w.w, w.h);
+  }
+
+  // Core B
+  if (s.coreB && s.coreB.hp > 0) {
+    ctx.fillStyle = "rgba(255, 59, 141, 0.22)";
+    ctx.strokeStyle = "#ff3b8d";
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(s.coreB.x, s.coreB.y, s.coreB.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+
+  // Boss B
+  if (s.boss && s.boss.hp > 0) {
+    ctx.fillStyle = "rgba(255, 59, 141, 0.25)";
+    ctx.strokeStyle = "#ff3b8d";
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(s.boss.x, s.boss.y, s.boss.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+
+  // Decoys
+  for (const d of s.decoys) {
+    ctx.strokeStyle = d.side === "A" ? "#25e6ff" : "#ff3b8d";
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.arc(d.x, d.y, 18, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Bullets
+  for (const b of s.bullets) {
+    ctx.fillStyle = b.wtype === "missile" ? "#ffb020" : (b.side === "A" ? "#25e6ff" : "#ff3b8d");
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.wtype === "missile" ? 6 : 4.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Units (Triangles)
+  for (const u of [...s.unitsA, ...s.unitsB]) {
+    if (u.hp <= 0) continue;
+    ctx.save();
+    ctx.translate(u.x, u.y);
+    if (u.cloakTimer > 0) ctx.globalAlpha = 0.35;
+
+    if (u.shieldTimer > 0) {
+      ctx.strokeStyle = "#25e6ff";
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, u.r + 7, -0.85, 0.85); ctx.stroke();
+    }
+
+    ctx.rotate(u.angle * Math.PI / 180);
+    const col = u.side === "A" ? "#25e6ff" : "#ff3b8d";
+    ctx.fillStyle = u.ohTimer > 0 ? "rgba(255, 68, 68, 0.5)" : (u.side === "A" ? "rgba(37,230,255,0.22)" : "rgba(255,59,141,0.22)");
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(u.r, 0);
+    ctx.lineTo(-u.r * 0.75, -u.r * 0.72);
+    ctx.lineTo(-u.r * 0.45, 0);
+    ctx.lineTo(-u.r * 0.75, u.r * 0.72);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    // HP & Heat mini bars above unit
+    const hpPct = Math.max(0, u.hp / u.maxHp);
+    ctx.fillStyle = "#070b12"; ctx.fillRect(u.x - 24, u.y - 36, 48, 5);
+    ctx.fillStyle = u.side === "A" ? "#25e6ff" : "#ff3b8d";
+    ctx.fillRect(u.x - 24, u.y - 36, 48 * hpPct, 5);
+
+    ctx.fillStyle = u.ohTimer > 0 ? "#ff4444" : "#ffb020";
+    ctx.fillRect(u.x - 24, u.y - 30, 48 * Math.min(1, u.heat / 100), 3);
+  }
+
+  // Particles
+  for (const pt of s.particles) {
+    ctx.fillStyle = pt.color;
+    ctx.globalAlpha = Math.max(0, pt.life / 0.22);
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // HUD text
+  document.getElementById("hud-left").textContent = `TIME ${s.elapsed.toFixed(1)}s | ${getCurrentStage().id}`;
+  const aAlive = s.unitsA.filter(u => u.hp > 0).length;
+  const bAlive = s.unitsB.filter(u => u.hp > 0).length;
+  const extra = s.boss && s.boss.hp > 0 ? `BOSS ${Math.round(s.boss.hp)}` : (s.coreB && s.coreB.hp > 0 ? `CORE ${Math.round(s.coreB.hp)}` : `ENEMY ${bAlive}`);
+  document.getElementById("hud-right").textContent = `ALLY ${aAlive} vs ${extra}`;
+}
+
+function renderTelemetry() {
+  if (!sim) return;
+  const el = document.getElementById("telemetry");
+  el.innerHTML = sim.unitsA.map(u => {
+    const hpPct = Math.max(0, (u.hp / u.maxHp) * 100).toFixed(0);
+    const heatPct = Math.min(100, u.heat).toFixed(0);
+    const ohCls = u.ohTimer > 0 ? " oh" : "";
+    return `
+      <div class="unit-row">
+        <div class="unit-row-top">
+          <span><b>${u.build.name}</b> [${u.metrics.f.name}/${u.metrics.w.name}]</span>
+          <span>HP ${Math.max(0, Math.round(u.hp))}/${u.maxHp} (${hpPct}%) | HEAT ${heatPct}%</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill-hp" style="width:${hpPct}%"></div></div>
+        <div class="bar-track"><div class="bar-fill-heat${ohCls}" style="width:${heatPct}%"></div></div>
+        <div class="ai-line-tag">AI▶ ${u.activeRuleText} | DMG ${Math.round(u.dmgDealt)}</div>
+      </div>
+    `;
+  }).join("");
+}
+
+// ============================================================================
+// MAIN LOOP
+// ============================================================================
+function togglePause() {
+  paused = !paused;
+  document.getElementById("btn-pause").textContent = paused ? "RESUME" : "PAUSE";
+}
+function setSpeed(sp) {
+  speedMult = sp;
+  for (const x of [0.5, 1, 2, 4]) {
+    const b = document.getElementById(`spd-${x}`);
+    if (b) b.className = x === sp ? "btn active-spd" : "btn";
+  }
+}
+
+function loop(nowMs) {
+  const rawDt = Math.min(0.1, (nowMs - lastFrameMs) / 1000);
+  lastFrameMs = nowMs;
+  if (sim && !paused && !sim.finished) {
+    accumulator += rawDt * speedMult;
+    const fixed = 1 / 60;
+    let steps = 0;
+    while (accumulator >= fixed && steps < 12) {
+      stepSimTick(sim);
+      accumulator -= fixed;
+      steps++;
+    }
+    if (sim.tickCount % 6 === 0 || sim.finished) renderTelemetry();
+  }
+  if (sim) renderArena(sim);
+  requestAnimationFrame(loop);
+}
+
+// ============================================================================
+// BUILDER & AI EDITOR UI
+// ============================================================================
+function switchView(v) {
+  for (const id of ["battle", "build", "stages"]) {
+    document.getElementById(`view-${id}`).classList.toggle("active", id === v);
+    document.getElementById(`nav-${id}`).classList.toggle("active", id === v);
+  }
+  if (v === "build") renderBuilder();
+  if (v === "stages") { renderStages(); refreshLeaderboard(); fetchPuzzles(); }
+}
+
+function populatePartSelects() {
+  const fill = (id, dict) => {
+    const sel = document.getElementById(id);
+    sel.innerHTML = Object.entries(dict).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join("");
+  };
+  fill("sel-frame", FRAMES);
+  fill("sel-cpu", CPUS);
+  fill("sel-weapon", WEAPONS);
+  fill("sel-sub", SUBS);
+  fill("sel-engine", ENGINES);
+}
+
+function renderBuilder() {
+  const tabsEl = document.getElementById("unit-tabs");
+  let allValid = true;
+  tabsEl.innerHTML = state.squad.map((u, idx) => {
+    const m = computeUnitMetrics(u);
+    if (!m.valid) allValid = false;
+    const cls = ["unit-tab", idx === state.selectedUnitIdx ? "active" : "", !m.valid ? "invalid" : ""].filter(Boolean).join(" ");
+    return `<div class="${cls}" onclick="selectUnit(${idx})">${idx + 1}:${u.name}</div>`;
+  }).join("");
+
+  const stEl = document.getElementById("squad-status");
+  stEl.textContent = allValid ? "SQUAD READY" : "SPEC OVERFLOW";
+  stEl.style.color = allValid ? "var(--emerald)" : "var(--crimson)";
+
+  const u = state.squad[state.selectedUnitIdx];
+  const m = computeUnitMetrics(u);
+  document.getElementById("unit-name-input").value = u.name;
+  document.getElementById("sel-frame").value = u.frame;
+  document.getElementById("sel-cpu").value = u.cpu;
+  document.getElementById("sel-weapon").value = u.weapon;
+  document.getElementById("sel-sub").value = u.sub;
+  document.getElementById("sel-engine").value = u.engine;
+
+  document.getElementById("info-frame").textContent = `HP ${m.f.hp} | TURN ${m.f.turn}°/s | COOL ${m.f.cool}/s`;
+  document.getElementById("info-cpu").textContent = `CAP ${m.c.cpu} | LINES ${m.c.max_lines} | MODES ${m.c.max_modes}`;
+  document.getElementById("info-weapon").textContent = `RNG ${m.w.range} | DMG ${m.w.dmg}×${m.w.pellets} | CD ${m.w.cd}s | HEAT +${m.w.heat}`;
+  document.getElementById("info-sub").textContent = `CD ${m.s.cd}s | W ${m.s.weight} | EN ${m.s.en}`;
+  document.getElementById("info-engine").textContent = `SPD ${m.moveSpd.toFixed(0)} | TURN ${m.turnSpd.toFixed(0)}°/s | STEP ${m.e.step_cd}s`;
+
+  const wErr = m.weight > m.f.max_load;
+  const eErr = m.en < 0;
+  const cErr = m.cpuUsed > m.c.cpu;
+  document.getElementById("res-grid").innerHTML = `
+    <div class="res-box ${wErr ? "err" : ""}"><div class="part-label">WEIGHT</div><div class="res-val">${m.weight}/${m.f.max_load}</div></div>
+    <div class="res-box ${eErr ? "err" : ""}"><div class="part-label">ENERGY</div><div class="res-val">${m.en >= 0 ? "+" : ""}${m.en}</div></div>
+    <div class="res-box ${cErr ? "err" : ""}"><div class="part-label">CPU COST</div><div class="res-val">${m.cpuUsed}/${m.c.cpu}</div></div>
+    <div class="res-box"><div class="part-label">MAX HP</div><div class="res-val">${m.f.hp}</div></div>
+  `;
+
+  // Mode tabs
+  if (state.selectedAiMode > m.c.max_modes) state.selectedAiMode = 1;
+  let modeHtml = "";
+  for (let md = 1; md <= 3; md++) {
+    const unlocked = md <= m.c.max_modes;
+    const actCls = md === state.selectedAiMode ? "active" : "";
+    modeHtml += `<div class="unit-tab ${actCls}" style="${unlocked ? "" : "opacity:0.4;"}" onclick="${unlocked ? `selectAiMode(${md})` : ""}">MODE ${md}${unlocked ? "" : "(LOCK)"}</div>`;
+  }
+  document.getElementById("ai-mode-tabs").innerHTML = modeHtml;
+
+  const rules = (u.ai && u.ai[state.selectedAiMode - 1]) || [];
+  const listEl = document.getElementById("ai-rules-list");
+  listEl.innerHTML = rules.map((r, idx) => {
+    const cost = ruleCpuCost(r);
+    const condOpts = COND_TYPES.map(([k, lbl]) => `<option value="${k}" ${r.c1 && r.c1.type === k ? "selected" : ""}>${lbl}</option>`).join("");
+    const tgtOpts = TARGET_TYPES.map(([k, lbl]) => `<option value="${k}" ${r.target === k ? "selected" : ""}>${lbl}</option>`).join("");
+    const actOpts = ACTION_TYPES.map(([k, lbl]) => `<option value="${k}" ${r.action === k ? "selected" : ""}>${lbl}</option>`).join("");
+    return `
+      <div class="rule-card">
+        <div class="rule-head">
+          <span>#${idx + 1} [CPU ${cost}]</span>
+          <div>
+            <button class="pill" onclick="moveAiRule(${idx}, -1)">▲</button>
+            <button class="pill" onclick="moveAiRule(${idx}, 1)">▼</button>
+            <button class="pill warn" onclick="delAiRule(${idx})">DEL</button>
+          </div>
+        </div>
+        <div class="rule-grid">
+          <select onchange="updateRuleCond(${idx}, ${Number(idx)}, this.value)">${condOpts}</select>
+          <select onchange="updateRuleOp(${idx}, this.value)">
+            <option value="gte" ${r.c1 && r.c1.op === "gte" ? "selected" : ""}>≥</option>
+            <option value="lte" ${r.c1 && r.c1.op === "lte" ? "selected" : ""}>≤</option>
+            <option value="eq" ${r.c1 && r.c1.op === "eq" ? "selected" : ""}>=</option>
+          </select>
+          <input type="number" style="width:54px;" value="${(r.c1 && r.c1.val) ?? 50}" onchange="updateRuleVal(${idx}, this.value)" />
+          <select onchange="updateRuleTarget(${idx}, this.value)">${tgtOpts}</select>
+          <select onchange="updateRuleAction(${idx}, this.value)">${actOpts}</select>
+          <input type="text" style="width:44px;" value="${r.param || "A"}" maxlength="2" onchange="updateRuleParam(${idx}, this.value)" title="Signal A/B/C or Mode 1/2/3" />
+        </div>
+      </div>
+    `;
+  }).join("") || `<div style="color:var(--muted); font-size:11px;">ルールがありません。「+ ADD RULE」から追加してください。</div>`;
+}
+
+function selectUnit(i) { state.selectedUnitIdx = i; saveState(); renderBuilder(); }
+function selectAiMode(m) { state.selectedAiMode = m; saveState(); renderBuilder(); }
+function updateUnitName(v) { state.squad[state.selectedUnitIdx].name = v.trim() || "UNIT"; saveState(); renderBuilder(); }
+function changePart(slot, val) { state.squad[state.selectedUnitIdx][slot] = val; saveState(); renderBuilder(); }
+function applyPreset(role) {
+  if (!role) return;
+  state.squad[state.selectedUnitIdx].ai = getPresetAI(role);
+  saveState(); renderBuilder();
+  document.getElementById("preset-select").value = "";
+}
+
+function addAiRule() {
+  const u = state.squad[state.selectedUnitIdx];
+  const m = computeUnitMetrics(u);
+  const mIdx = state.selectedAiMode - 1;
+  if (!u.ai[mIdx]) u.ai[mIdx] = [];
+  if (u.ai[mIdx].length >= m.c.max_lines) { alert(`このCPUの最大行数(${m.c.max_lines}行)に達しています`); return; }
+  u.ai[mIdx].push({ c1: { type: "always", op: "gte", val: 0, flag: "A" }, c2: { type: "none", op: "gte", val: 0, flag: "A" }, target: "nearest_enemy", action: "attack_main", param: "A" });
+  saveState(); renderBuilder();
+}
+function delAiRule(idx) {
+  state.squad[state.selectedUnitIdx].ai[state.selectedAiMode - 1].splice(idx, 1);
+  saveState(); renderBuilder();
+}
+function moveAiRule(idx, delta) {
+  const arr = state.squad[state.selectedUnitIdx].ai[state.selectedAiMode - 1];
+  const j = idx + delta;
+  if (j < 0 || j >= arr.length) return;
+  [arr[idx], arr[j]] = [arr[j], arr[idx]];
+  saveState(); renderBuilder();
+}
+function updateRuleCond(idx, _unused, v) { state.squad[state.selectedUnitIdx].ai[state.selectedAiMode - 1][idx].c1.type = v; saveState(); renderBuilder(); }
+function updateRuleOp(idx, v) { state.squad[state.selectedUnitIdx].ai[state.selectedAiMode - 1][idx].c1.op = v; saveState(); }
+function updateRuleVal(idx, v) { state.squad[state.selectedUnitIdx].ai[state.selectedAiMode - 1][idx].c1.val = Number(v); saveState(); }
+function updateRuleTarget(idx, v) { state.squad[state.selectedUnitIdx].ai[state.selectedAiMode - 1][idx].target = v; saveState(); }
+function updateRuleAction(idx, v) { state.squad[state.selectedUnitIdx].ai[state.selectedAiMode - 1][idx].action = v; saveState(); renderBuilder(); }
+function updateRuleParam(idx, v) { state.squad[state.selectedUnitIdx].ai[state.selectedAiMode - 1][idx].param = v.toUpperCase(); saveState(); }
+
+function exportBuildJson() {
+  const txt = JSON.stringify(state.squad);
+  if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
+  alert("編成JSONをクリップボードにコピーしました");
+}
+
+// ============================================================================
+// STAGES, LEADERBOARD & SERVER API
+// ============================================================================
+function renderStages() {
+  document.getElementById("stage-list").innerHTML = STAGES.map(st => `
+    <div class="stage-card">
+      <div class="stage-head">
+        <span>${st.title}</span>
+        <span class="tag">${st.mode.toUpperCase()}</span>
+      </div>
+      <div style="font-size:11px; color:var(--muted); margin:4px 0 6px;">SEED: ${st.seed} | ENEMIES: ${st.enemies.map(e => e.name).join(", ")}</div>
+      <button class="btn primary" onclick="selectStage('${st.id}')">SELECT & LAUNCH</button>
+    </div>
+  `).join("");
+}
+
+function selectStage(id) {
+  const st = STAGES.find(x => x.id === id);
+  if (!st) return;
+  state.stageId = st.id;
+  state.customEnemySquad = null;
+  document.getElementById("mode-select").value = st.mode;
+  saveState();
+  switchView("battle");
+  resetBattle();
+}
+
+async function checkApiHealth() {
+  const el = document.getElementById("api-status");
+  if (!state.apiBaseUrl) { el.textContent = "LOCAL MODE"; return; }
+  try {
+    const res = await fetch(`${state.apiBaseUrl}/api/health`, { signal: AbortSignal.timeout(2500) });
+    if (res.ok) { el.textContent = "SERVER ONLINE"; el.style.color = "var(--emerald)"; }
+    else { el.textContent = "SERVER ERR"; el.style.color = "var(--amber)"; }
+  } catch (_) {
+    el.textContent = "OFFLINE / LOCAL";
+    el.style.color = "var(--amber)";
+  }
+}
+
+async function verifyAndSubmitRecord(knownTime = null) {
+  for (const u of state.squad) {
+    if (!computeUnitMetrics(u).valid) { alert(`機体 ${u.name} のスペック/CPU制限を超過しています`); return; }
+  }
+  const pilot = (document.getElementById("pilot-name").value || "PILOT").trim();
+  const stg = getCurrentStage();
+  const gMode = document.getElementById("mode-select").value;
+  const enemySquad = state.customEnemySquad || stg.enemies;
+
+  if (state.apiBaseUrl) {
+    try {
+      const res = await fetch(`${state.apiBaseUrl}/api/records/verify-and-submit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stage_id: stg.id, player_name: pilot, game_mode: gMode,
+          seed: stg.seed, squad: state.squad, enemy_squad: enemySquad
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) { alert("検証エラー: " + JSON.stringify(data.detail || data)); return; }
+      alert(`サーバー検証完了！記録登録: ${data.record.clear_time}s (WEIGHT ${data.record.total_weight} / CPU ${data.record.total_cpu})`);
+      refreshLeaderboard();
+      return;
+    } catch (_) {}
+  }
+
+  // Fallback local record if backend is not connected yet
+  const clearTime = knownTime !== null ? Number(knownTime) : (sim && sim.finished && sim.winner === "A" ? sim.elapsed : 24.5);
+  const totW = state.squad.reduce((acc, u) => acc + computeUnitMetrics(u).weight, 0);
+  const totC = state.squad.reduce((acc, u) => acc + computeUnitMetrics(u).cpuUsed, 0);
+  state.localRecords.push({ stage_id: stg.id, player_name: pilot, clear_time: clearTime, total_weight: totW, total_cpu: totC });
+  saveState();
+  alert(`ローカル記録を保存しました: ${clearTime}s`);
+  refreshLeaderboard();
+}
+
+async function refreshLeaderboard() {
+  const box = document.getElementById("leaderboard-box");
+  const stgId = getCurrentStage().id;
+  if (state.apiBaseUrl) {
+    try {
+      const res = await fetch(`${state.apiBaseUrl}/api/records/${stgId}`, { signal: AbortSignal.timeout(2500) });
+      if (res.ok) {
+        const d = await res.json();
+        const fmt = (arr, key, unit) => arr.length
+          ? arr.map((r, i) => `<div>#${i + 1} ${r.player_name} — <b>${r[key]}${unit}</b> (W:${r.total_weight} / C:${r.total_cpu})</div>`).join("")
+          : `<div style="color:var(--muted);">NO RECORDS YET</div>`;
+        box.innerHTML = `
+          <div style="margin-bottom:6px;"><span style="color:var(--cyan);">[FASTEST TIME]</span>${fmt(d.fastest, "clear_time", "s")}</div>
+          <div style="margin-bottom:6px;"><span style="color:var(--emerald);">[LIGHTEST SQUAD]</span>${fmt(d.lightest, "total_weight", "")}</div>
+          <div><span style="color:var(--amber);">[MIN CPU]</span>${fmt(d.min_cpu, "total_cpu", "")}</div>
+        `;
+        return;
+      }
+    } catch (_) {}
+  }
+  const loc = state.localRecords.filter(r => r.stage_id === stgId).sort((a, b) => a.clear_time - b.clear_time).slice(0, 5);
+  box.innerHTML = loc.length
+    ? loc.map((r, i) => `<div>#${i + 1} ${r.player_name} — <b>${r.clear_time}s</b> (W:${r.total_weight} / C:${r.total_cpu})</div>`).join("")
+    : `<div style="color:var(--muted);">記録なし（バトル勝利後にSUBMIT RECORDで登録）</div>`;
+}
+
+function openPuzzleModal() {
+  document.getElementById("modal-card").innerHTML = `
+    <h3 style="margin:0 0 8px; color:var(--cyan); font-family:var(--font-mono);">CREATE CUSTOM PUZZLE</h3>
+    <div style="margin-bottom:6px;"><input type="text" id="puz-title" placeholder="課題タイトル (例: 対重装包囲網)" style="width:100%;" /></div>
+    <div style="margin-bottom:6px;"><input type="number" id="puz-par" value="25" min="5" max="90" style="width:100%;" /></div>
+    <div style="font-size:11px; color:var(--muted); margin-bottom:8px;">現在の自軍編成を「敵部隊」としてサーバーに投稿します。</div>
+    <div style="display:flex; gap:6px;">
+      <button class="btn success" onclick="submitPuzzle()">POST TO SERVER</button>
+      <button class="btn" onclick="closeModal()">CANCEL</button>
+    </div>
+  `;
+  document.getElementById("modal-backdrop").classList.add("open");
+}
+
+async function submitPuzzle() {
+  const title = (document.getElementById("puz-title").value || "CUSTOM CHALLENGE").trim();
+  const parTime = Number(document.getElementById("puz-par").value || 25);
+  const creator = (document.getElementById("pilot-name").value || "ARCHITECT").trim();
+  const gMode = document.getElementById("mode-select").value;
+  if (!state.apiBaseUrl) { alert("API URLが未設定です"); return; }
+  const res = await fetch(`${state.apiBaseUrl}/api/puzzles`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title, creator, game_mode: gMode, par_time: parTime, enemy_squad: state.squad })
+  });
+  if (!res.ok) { alert("投稿に失敗しました"); return; }
+  closeModal();
+  fetchPuzzles();
+}
+
+async function fetchPuzzles() {
+  const el = document.getElementById("puzzle-list");
+  if (!state.apiBaseUrl) { el.innerHTML = `<div style="color:var(--muted); font-size:11px;">API URL未設定</div>`; return; }
+  try {
+    const res = await fetch(`${state.apiBaseUrl}/api/puzzles`, { signal: AbortSignal.timeout(2500) });
+    if (!res.ok) return;
+    const data = await res.json();
+    el.innerHTML = data.puzzles.length ? data.puzzles.map(p => `
+      <div class="stage-card">
+        <div class="stage-head"><span>${p.title}</span><span class="tag mag">PAR ${p.par_time}s</span></div>
+        <div style="font-size:11px; color:var(--muted); margin:4px 0 6px;">BY ${p.creator} | CLEARS: ${p.clears}</div>
+        <button class="btn primary" onclick='launchPuzzle(${JSON.stringify(p.id)}, ${JSON.stringify(p.game_mode)}, ${JSON.stringify(p.enemy_squad)})'>CHALLENGE</button>
+      </div>
+    `).join("") : `<div style="color:var(--muted); font-size:11px;">投稿された課題はまだありません</div>`;
+  } catch (_) {}
+}
+
+function launchPuzzle(id, gameMode, enemySquad) {
+  state.stageId = `puzzle_${id}`;
+  state.customEnemySquad = enemySquad;
+  document.getElementById("mode-select").value = gameMode;
+  switchView("battle");
+  resetBattle();
+}
+
+// Boot
+loadState();
+populatePartSelects();
+document.getElementById("mode-select").value = getCurrentStage().mode;
+document.getElementById("mode-select").addEventListener("change", () => resetBattle());
+checkApiHealth();
+resetBattle();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
